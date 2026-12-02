@@ -8,6 +8,24 @@
 `POST /lunch/batch` 接收最多 30 个无会话请求，返回逐条结果与汇总。
 `POST /lunch/inspect` 返回查询归一、来源、许可过滤、召回和排序的统计，需要运营角色。
 
+## 履约去向
+
+同一档口可以发布多种交接方式（例如末班送上门、家属到店代领）。服务为每个入选档口解析出全部去向，
+在 `context` 中读取券面收餐时限 `collect_before`、自付预算 `budget_cents` 与券面上限
+（`voucher_cap_cents` 总额，或 `voucher_cap_per_portion_cents` 每份额；也可写在档案 `meta` 上）。
+每条去向的补贴、价格、就绪时间、可售份数可写在 `meta.handoff_options` 列表中，也可写在
+`channels` 配合 `subsidy_by_channel` / `price_by_channel` / `ready_by_channel` 映射中。
+
+- 去向的 `ready_at` 必须严格早于收餐时限；等于收餐时限记为 `handoff-at-collection-deadline`，不签出。
+- 代领权限默认关闭。只有请求 `context.proxy_pickup`（或等价字段）、角色或去向自带
+  `proxy_pickup: true` 显式开通时才允许代领去向，否则记为 `proxy-pickup-not-permitted`。
+- 自付金额按该去向自己的补贴计算：`(price − subsidy) × requested`。超出券面上限的去向记为
+  `self-pay-exceeds-voucher-cap`，不得签出。
+- 多个可行去向时取最早就绪的一条；就绪时间相同时优先送上门。
+- 同一档口所有去向都被拒绝时不签出该档口；全部档口都不可行时回执 `status` 为 `manual-review`，
+  `details.refused_destinations` 记录各原因计数，`items[].destination_evidence` 保留每个去向的
+  判断依据（`alternatives`、`refusals`、`self_pay_cents`、`self_pay_cap_cents`、`handoff_deadline`）。
+
 ## 发布与回滚
 
 `POST /publications` 需要 `expected_cursor`、`effective` 和 `patch`。

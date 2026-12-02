@@ -71,4 +71,4 @@ from .ordering import final_policy
 
 def rank(query, offers, source, frame):
     raw_choice = _base_rank(query,offers,source,frame)
-    return final_policy(query,raw_choice)
+    return final_policy(query,raw_choice,frame)

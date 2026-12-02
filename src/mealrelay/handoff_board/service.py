@@ -7,7 +7,7 @@ from .outcome import checks_for, issue, ops_check
 def finalize(query, ordering, source, frame, explanations, denials):
     if frame.service_revision != source.service_revision:
         raise InputError('receipt cannot refer to a different release')
-    assignment = issue(query,ordering)
+    assignment = issue(query,ordering,frame)
     if not isinstance(assignment,Instruction):
         raise InputError('assignment contract required')
     operational = dict(operational_checks=checks_for(assignment),shift_readiness=ops_check(query.voucher_details,assignment.items))

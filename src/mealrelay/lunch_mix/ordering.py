@@ -1,6 +1,7 @@
 from collections import Counter
 from dataclasses import replace
 from ..domain import integer, number, terms
+from ..handoff_board.destinations import choose as pick_destination
 from .contracts import Selection
 
 
@@ -55,24 +56,32 @@ def decision_metrics(query, selected, tuning):
 
 
 
-def final_policy(query, chosen):
-    from dataclasses import replace
-
+def final_policy(query, chosen, frame=None):
     party = query.voucher_details.get('requested',1)
     groups = {}
     vouchers = []
     for match in chosen.ranked_counters:
         counter = match.record.stall_details
-        list_price = counter.get('price_cents',0)
-        relief = counter.get('subsidy_cents',0)
-        due = max(0,(list_price-relief)*party)
-        queue = counter.get('ready_at',query.at) - query.at
+        destination, evidence = pick_destination(match, query, frame)
+        if destination is not None:
+            list_price, relief, due = destination.price*party, destination.subsidy*party, destination.due(party)
+            ready = destination.ready
+        else:
+            # No viable destination: quote the base metadata so the operator still
+            # sees why the counter cannot be handed off.
+            list_price = counter.get('price_cents',0)*party
+            relief = counter.get('subsidy_cents',0)*party
+            due = max(0,list_price-relief)
+            ready = counter.get('ready_at',query.at)
+        queue = ready - query.at
         key = counter.get('counter','')
         queue_group = groups.setdefault(key,{'lowest_due':due,'longest_wait':queue,'meal_references':[]})
         queue_group['lowest_due'] = min(queue_group['lowest_due'],due)
         queue_group['longest_wait'] = max(queue_group['longest_wait'],queue)
         queue_group['meal_references'].append(match.record.key)
-        op = {'meal_count':party,'price_for_party':list_price*party,'voucher_value':relief*party,
-              'expected_queue_seconds':queue,'bucket':counter.get('zone','')}
+        op = {'meal_count':party,'price_for_party':list_price,'voucher_value':relief,
+              'customer_due_cents':due,'expected_queue_seconds':queue,'bucket':counter.get('zone',''),
+              'handoff_method':destination.method if destination else '',
+              'destination_evidence':evidence}
         vouchers.append(replace(match,handoff_basis=match.handoff_basis | {'voucher_assessment':op}))
     return replace(chosen,ranked_counters=tuple(vouchers),meal_summary=chosen.meal_summary | {'counter_quotes':groups})

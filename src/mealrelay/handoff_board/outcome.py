@@ -2,6 +2,7 @@ from collections import defaultdict
 from dataclasses import dataclass
 from ..domain import InputError, integer, number, string_set, wording
 from .contracts import Instruction, identifier, integral
+from .destinations import choose
 
 
 @dataclass(frozen=True)
@@ -25,34 +26,35 @@ class CounterBalance:
         return cls(counter, balance, covered, fee, ready)
 
 
-def issue(query, selection):
+def issue(query, selection, frame=None):
     count = integer(query.voucher_details.get('requested', 1), 'order size', 1, 1000)
-    latest = integer(query.voucher_details.get('collect_before', 2**52),'handoff deadline')
-    budget = integer(query.voucher_details.get('budget_cents', 2**52),'uncovered budget')
     tickets = []
     rejected = 0
+    refused = {}
     for entry in selection.ranked_counters:
-        try:
-            offer = CounterBalance.from_offer(entry)
-        except InputError:
+        destination, evidence = choose(entry, query, frame)
+        if destination is None:
             rejected += 1
+            for reason, tally in evidence['refusals'].items():
+                refused[reason] = refused.get(reason, 0) + tally
             continue
-        due = (offer.price-offer.subsidy)*count
-        if offer.ready >= latest or offer.servings < count or due > budget:
-            rejected += 1
-            continue
-        gross = offer.price*count
-        voucher_value = offer.subsidy*count
+        due = destination.due(count)
+        gross = destination.price*count
+        voucher_value = destination.subsidy*count
         if gross != due+voucher_value:
             raise InputError('voucher settlement must equal the meal charge')
-        tickets.append({'id':entry.record.key, 'counter':offer.token,'ready_at':offer.ready,
+        tickets.append({'id':entry.record.key, 'counter':destination.counter,'ready_at':destination.ready,
+                        'handoff_method':destination.method,
                         'gross_charge_cents':gross,'voucher_family':query.voucher_details.get('voucher_family',''),
-                        'portions_available':offer.servings, 'subsidy_cents':offer.subsidy*count,
-                        'customer_due_cents':due, 'retrieval_channels':entry.counter_routes})
+                        'portions_available':destination.servings, 'subsidy_cents':voucher_value,
+                        'customer_due_cents':due, 'retrieval_channels':entry.counter_routes,
+                        'destination_evidence':evidence})
     if not tickets:
-        return Instruction.manual('send-to-meal-coordinator', failed_handoffs=rejected)
-    return Instruction('offer-lunch-handoff', tuple(tickets), ('confirm-voucher-at-collection',),
-                       details={'requested_portions':count,'failed_handoffs':rejected})
+        return Instruction.manual('send-to-meal-coordinator', failed_handoffs=rejected,
+                                  refused_destinations=refused)
+    return Instruction('offer-lunch-handoff', tuple(tickets), ('confirm-voucher-at-collection','state-self-pay'),
+                       details={'requested_portions':count,'failed_handoffs':rejected,
+                                'refused_destinations':refused})
 
 
 def checks_for(instruction):
@@ -81,7 +83,8 @@ def ops_check(brief, items):
         due = ticket['customer_due_cents']
         station = ticket['counter']
         ready = ticket['ready_at']
-        groups[station].append({'option':ticket['id'],'customer_due_cents':due,
+        groups[station].append({'option':ticket['id'],'handoff_method':ticket.get('handoff_method',''),
+                                'customer_due_cents':due,
                                 'remaining_budget':budget-due if budget is not None else None,
                                 'remaining_pickup_seconds':cutoff-ready if cutoff is not None else None})
     order = sorted(groups,key=lambda label:min(item['customer_due_cents'] for item in groups[label]))

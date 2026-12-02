@@ -10,6 +10,7 @@
 | M4 | stock_withdrawals | 过滤不符合执行约束的记录 | `src/mealrelay/stock_withdrawals/restrictions.py` | `tests/test_stock_withdrawals.py` |
 | M5 | lunch_mix | 择优与明确降级 | `src/mealrelay/lunch_mix/ordering.py` | `tests/test_lunch_mix.py` |
 | M6 | handoff_board | 产出操作回执并汇总 | `src/mealrelay/handoff_board/outcome.py` | `tests/test_handoff_board.py` |
+| M6a | handoff_board/destinations | 解析并裁决交接去向 | `src/mealrelay/handoff_board/destinations.py` | `tests/test_destinations.py` |
 
 ## 退化边界
 
@@ -23,5 +24,9 @@
 | TRAP-23 | 临时限制结束时刻 | 相邻窗口被重复禁用 | 使用半开窗口 | `src/mealrelay/stock_withdrawals/contracts.py` | `tests/test_stock_withdrawals.py::TestGate::test_half_open_control_window` |
 | TRAP-19 | 全局和单记录限制同时命中 | 规则顺序改变处理结果 | 统一按阶段过滤并对结果归因 | `src/mealrelay/stock_withdrawals/service.py` | `tests/test_stock_withdrawals.py::TestGate::test_overlapping_rules_are_order_independent` |
 | TRAP-53 | 长短和空查询混合批请求 | 候选统计相互影响 | 独立计算候选和排序证据 | `src/mealrelay/handoff_board/service.py` | `tests/test_handoff_board.py::TestWorkflow::test_online_and_separate_batch_agree` |
+| TRAP-55 | 同一档口的送上门与家属代领各自算出一版自付 | 对账时两边金额或去向对不上 | 报价与回执共用同一套去向裁决，按所选去向出具自付 | `src/mealrelay/handoff_board/destinations.py` | `tests/test_destinations.py::TestDestinations::test_method_specific_subsidy_changes_self_pay` |
+| TRAP-56 | 代领权限未开通但仍然给出代领去向 | 家属到场无法代领 | 显式开通才放行，其余记为 `proxy-pickup-not-permitted` | `src/mealrelay/handoff_board/destinations.py` | `tests/test_destinations.py::TestDestinations::test_closed_proxy_permission_refuses_family_collection` |
+| TRAP-57 | 去向就绪时间正好等于收餐时限 | 过了饭点才通知交接 | 严格早于时限才签出 | `src/mealrelay/handoff_board/outcome.py` | `tests/test_destinations.py::TestDestinations::test_handoff_at_the_collection_cutoff_is_refused` |
+| TRAP-58 | 补贴按档口写在券上、按方式写在去向里 | 自付看似合规、对账超额 | 每条去向按自己的补贴算自付并对比券面上限 | `src/mealrelay/handoff_board/destinations.py` | `tests/test_destinations.py::TestDestinations::test_ceiling_is_checked_per_option_against_its_own_subsidy` |
 
 运营员可使用 inspect 查看切换前后的诊断。人工处理、禁售和权限缺失由服务使用同一套查询链路产生。
